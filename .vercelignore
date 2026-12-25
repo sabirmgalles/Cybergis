@@ -1,0 +1,6 @@
+dist
+build
+.github
+nginx
+docker-compose*
+backend/tests
