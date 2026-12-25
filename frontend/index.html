@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CyberGIS Telecom — Command Center</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+<style>
+  :root{
+    --bg-0:#070b12; --bg-1:#0c131f; --bg-2:#111a2b; --panel:#0e1622;
+    --line:#1c2740; --line-soft:#161f33; --txt-1:#e8edf7; --txt-2:#8b97b3;
+    --cyan:#33d9d0; --cyan-dim:#123a3a; --amber:#f5b93f; --amber-dim:#3a2c0e;
+    --red:#ff5468; --red-dim:#3a1218; --gray:#5a6a8a; --gray-dim:#1b2338;
+    --mono:'SFMono-Regular',Consolas,'Roboto Mono','DejaVu Sans Mono',monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg-0);color:var(--txt-1);font-family:var(--sans);}
+  .app{display:flex;flex-direction:column;height:100vh;min-height:640px;}
+
+  /* config bar */
+  .cfgbar{display:flex;align-items:center;gap:8px;padding:6px 18px;background:var(--bg-0);border-bottom:1px solid var(--line-soft);font-size:11px;color:var(--txt-2);}
+  .cfgbar input{background:var(--bg-1);border:1px solid var(--line);color:var(--txt-1);font-family:var(--mono);font-size:11px;padding:4px 8px;border-radius:5px;width:220px;}
+  .cfgbar button{font-family:var(--sans);font-size:11px;background:var(--bg-1);border:1px solid var(--line);color:var(--txt-2);padding:4px 10px;border-radius:5px;cursor:pointer;}
+
+  /* login overlay */
+  .login-overlay{position:fixed;inset:0;background:var(--bg-0);display:flex;align-items:center;justify-content:center;z-index:2000;}
+  .login-card{width:320px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:28px 26px;}
+  .login-card h1{font-size:16px;margin:0 0 4px;}
+  .login-card p{font-size:12px;color:var(--txt-2);margin:0 0 20px;}
+  .login-card label{display:block;font-size:11px;color:var(--txt-2);margin:12px 0 5px;text-transform:uppercase;letter-spacing:.5px;}
+  .login-card input{width:100%;background:var(--bg-1);border:1px solid var(--line);color:var(--txt-1);padding:9px 10px;border-radius:7px;font-size:13px;}
+  .login-card button{width:100%;margin-top:20px;padding:10px;border-radius:7px;border:1px solid var(--cyan);background:var(--cyan-dim);color:var(--cyan);font-size:13px;font-weight:600;cursor:pointer;}
+  .login-card button:hover{background:var(--cyan);color:#04211f;}
+  .login-err{margin-top:12px;font-size:12px;color:var(--red);min-height:16px;}
+  .login-hint{margin-top:16px;font-size:11px;color:var(--txt-2);font-family:var(--mono);}
+
+  /* header */
+  .topbar{display:flex;align-items:center;gap:18px;padding:10px 18px;background:linear-gradient(180deg,var(--bg-1),var(--bg-0));border-bottom:1px solid var(--line);flex-shrink:0;}
+  .brand{display:flex;align-items:center;gap:10px;}
+  .brand .mark{width:28px;height:28px;border-radius:6px;background:radial-gradient(circle at 30% 30%, var(--cyan), #0c5c58);position:relative;flex-shrink:0;}
+  .brand .mark::after{content:"";position:absolute;inset:6px;border:1.5px solid rgba(255,255,255,.55);border-radius:50%;}
+  .brand-txt{display:flex;flex-direction:column;line-height:1.15;}
+  .brand-txt b{font-size:14px;letter-spacing:.5px;}
+  .brand-txt span{font-size:10.5px;color:var(--txt-2);letter-spacing:1px;text-transform:uppercase;}
+  .clock{font-family:var(--mono);font-size:12.5px;color:var(--cyan);margin-left:auto;letter-spacing:.5px;}
+  .status-pill{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--txt-2);padding:4px 10px;border:1px solid var(--line);border-radius:20px;background:var(--bg-1);}
+  .status-pill i{width:7px;height:7px;border-radius:50%;background:var(--gray);}
+  .status-pill.live i{background:var(--cyan);box-shadow:0 0 6px var(--cyan);}
+  .userchip{font-family:var(--mono);font-size:11px;color:var(--txt-2);padding:4px 10px;border:1px solid var(--line);border-radius:20px;background:var(--bg-1);cursor:pointer;}
+
+  .strip{display:flex;gap:0;padding:0 18px;background:var(--bg-0);border-bottom:1px solid var(--line);flex-shrink:0;overflow-x:auto;}
+  .stat{padding:10px 20px 10px 0;margin-right:20px;border-right:1px solid var(--line-soft);white-space:nowrap;}
+  .stat:last-child{border-right:none;}
+  .stat b{display:block;font-family:var(--mono);font-size:19px;font-weight:600;}
+  .stat span{font-size:10.5px;color:var(--txt-2);text-transform:uppercase;letter-spacing:.7px;}
+  .stat.c-secure b{color:var(--cyan);} .stat.c-susp b{color:var(--amber);}
+  .stat.c-attack b{color:var(--red);} .stat.c-off b{color:var(--gray);}
+
+  .body{display:flex;flex:1;min-height:0;}
+  .mapcol{position:relative;flex:1;min-width:0;}
+  #map{position:absolute;inset:0;background:#0a0f18;}
+  .leaflet-container{background:#0a0f18;font-family:var(--sans);}
+
+  .filterbar{position:absolute;top:12px;left:12px;z-index:500;display:flex;gap:6px;background:rgba(10,15,24,.88);border:1px solid var(--line);border-radius:8px;padding:6px;backdrop-filter:blur(4px);}
+  .fbtn{font-family:var(--sans);font-size:11.5px;padding:6px 10px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--txt-2);cursor:pointer;display:flex;align-items:center;gap:6px;}
+  .fbtn .dot{width:7px;height:7px;border-radius:50%;}
+  .fbtn.on{background:var(--bg-2);border-color:var(--line);color:var(--txt-1);}
+  .fbtn.f-secure .dot{background:var(--cyan);} .fbtn.f-susp .dot{background:var(--amber);}
+  .fbtn.f-attack .dot{background:var(--red);} .fbtn.f-off .dot{background:var(--gray);}
+
+  .searchwrap{position:absolute;top:12px;right:12px;z-index:500;display:flex;gap:8px;}
+  .search{font-family:var(--sans);font-size:12px;background:rgba(10,15,24,.9);border:1px solid var(--line);color:var(--txt-1);padding:7px 10px;border-radius:8px;width:170px;outline:none;}
+  .search::placeholder{color:var(--txt-2);}
+  .locbtn{font-family:var(--sans);font-size:12px;background:rgba(10,15,24,.9);border:1px solid var(--line);color:var(--cyan);padding:7px 12px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap;}
+  .locbtn:hover{border-color:var(--cyan);}
+  .locbtn svg{width:13px;height:13px;}
+
+  .legend{position:absolute;bottom:12px;left:12px;z-index:500;background:rgba(10,15,24,.88);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:10.5px;color:var(--txt-2);display:flex;gap:12px;}
+  .legend .li{display:flex;align-items:center;gap:5px;}
+  .legend .dot{width:7px;height:7px;border-radius:50%;}
+
+  .toastwrap{position:absolute;bottom:150px;right:12px;z-index:600;display:flex;flex-direction:column;gap:8px;width:280px;}
+  .toast{background:rgba(10,15,24,.95);border:1px solid var(--red);border-left:3px solid var(--red);border-radius:8px;padding:10px 12px;font-size:12px;animation:slidein .25s ease;}
+  .toast b{display:block;font-size:12.5px;margin-bottom:2px;}
+  .toast span{color:var(--txt-2);font-size:11px;}
+  @keyframes slidein{from{transform:translateX(20px);opacity:0;}to{transform:translateX(0);opacity:1;}}
+
+  .site-marker{border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.06);}
+  .m-secure{background:var(--cyan);box-shadow:0 0 8px var(--cyan);}
+  .m-suspicious{background:var(--amber);box-shadow:0 0 8px var(--amber);}
+  .m-under_attack{background:var(--red);box-shadow:0 0 10px var(--red);animation:pulse 1.4s infinite;}
+  .m-offline{background:var(--gray);}
+  @keyframes pulse{0%{transform:scale(1);}50%{transform:scale(1.35);}100%{transform:scale(1);}}
+  .user-marker{background:#5da8ff;border-radius:50%;box-shadow:0 0 0 6px rgba(93,168,255,.25);}
+
+  .sidebar{width:340px;flex-shrink:0;background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;}
+  .sb-empty{padding:40px 22px;color:var(--txt-2);font-size:13px;line-height:1.6;}
+  .sb-empty b{display:block;color:var(--txt-1);font-size:14px;margin-bottom:6px;}
+  .sb-head{padding:16px 18px 14px;border-bottom:1px solid var(--line);}
+  .sb-name-row{display:flex;align-items:center;gap:9px;margin-bottom:4px;}
+  .sb-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+  .sb-name{font-size:15.5px;font-weight:600;}
+  .sb-sub{font-size:11px;color:var(--txt-2);font-family:var(--mono);}
+  .sb-badge{margin-top:10px;display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.5px;text-transform:uppercase;padding:4px 9px;border-radius:5px;}
+  .badge-secure{background:var(--cyan-dim);color:var(--cyan);}
+  .badge-suspicious{background:var(--amber-dim);color:var(--amber);}
+  .badge-under_attack{background:var(--red-dim);color:var(--red);}
+  .badge-offline{background:var(--gray-dim);color:var(--gray);}
+  .sb-section{padding:14px 18px;border-bottom:1px solid var(--line);}
+  .sb-title{font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:var(--txt-2);margin:0 0 10px;}
+  .kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .kpi{background:var(--bg-1);border:1px solid var(--line-soft);border-radius:7px;padding:8px 10px;}
+  .kpi b{display:block;font-family:var(--mono);font-size:16px;}
+  .kpi span{font-size:10px;color:var(--txt-2);}
+  .risk-row{display:flex;align-items:center;gap:14px;}
+  .risk-num{font-family:var(--mono);font-size:30px;font-weight:600;}
+  .risk-bar-wrap{flex:1;}
+  .risk-bar-track{height:6px;border-radius:4px;background:var(--bg-1);overflow:hidden;}
+  .risk-bar-fill{height:100%;border-radius:4px;transition:width .4s ease;}
+  .risk-lbl{font-size:10.5px;color:var(--txt-2);margin-top:5px;}
+  .vuln-item,.atk-item{padding:8px 0;border-bottom:1px solid var(--line-soft);}
+  .vuln-item:last-child,.atk-item:last-child{border-bottom:none;}
+  .row-top{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:2px;}
+  .row-top b{font-weight:500;}
+  .sev{font-family:var(--mono);font-size:9.5px;padding:2px 7px;border-radius:4px;text-transform:uppercase;letter-spacing:.4px;}
+  .sev-high{background:var(--red-dim);color:var(--red);}
+  .sev-medium{background:var(--amber-dim);color:var(--amber);}
+  .sev-low{background:var(--gray-dim);color:var(--txt-2);}
+  .row-sub{font-size:11px;color:var(--txt-2);}
+  .ai-box{background:var(--bg-1);border:1px solid var(--line-soft);border-radius:8px;padding:11px 12px;}
+  .ai-box .ai-head{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--cyan);margin-bottom:6px;font-family:var(--mono);}
+  .ai-box .ai-head i{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 6px var(--cyan);}
+  .ai-box p{margin:0;font-size:12.5px;line-height:1.55;color:var(--txt-1);}
+  .conf{margin-top:8px;font-size:10.5px;color:var(--txt-2);}
+  .leaflet-control-layers{color:#111;font-size:12px;}
+  .site-marker{border:2px solid #fff;}
+  ::-webkit-scrollbar{width:8px;}
+  ::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px;}
+</style>
+</head>
+<body>
+
+<div class="login-overlay" id="loginOverlay">
+  <div class="login-card">
+    <h1>CyberGIS Telecom</h1>
+    <p>GIS · Télécom · Cybersécurité · IA — connexion requise</p>
+    <label>Serveur API</label>
+    <input id="apiBaseInput" value="http://localhost:8000" />
+    <label>Nom d'utilisateur</label>
+    <input id="loginUser" value="admin" autocomplete="username" />
+    <label>Mot de passe</label>
+    <input id="loginPass" type="password" value="admin123" autocomplete="current-password" />
+    <button id="loginBtn">Se connecter</button>
+    <div class="login-err" id="loginErr"></div>
+    <div class="login-hint">Identifiants de démo créés par le script de seed:<br>admin / admin123</div>
+  </div>
+</div>
+
+<div class="app">
+  <div class="cfgbar">
+    <span>API:</span>
+    <span id="apiBaseLabel" style="font-family:var(--mono)">http://localhost:8000</span>
+  </div>
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="mark"></div>
+      <div class="brand-txt"><b>CyberGIS Telecom</b><span>GIS · Telecom · Cybersecurity · AI</span></div>
+    </div>
+    <div class="status-pill" id="livePill"><i></i><span id="liveLabel">Connexion...</span></div>
+    <div class="clock" id="clock">--:--:--</div>
+    <div class="userchip" id="userChip">Déconnexion</div>
+  </div>
+
+  <div class="strip" id="strip"></div>
+
+  <div class="body">
+    <div class="mapcol">
+      <div id="map"></div>
+      <div class="filterbar" id="filterbar">
+        <button class="fbtn f-secure on" data-f="secure"><span class="dot"></span>Sécurisé</button>
+        <button class="fbtn f-susp on" data-f="suspicious"><span class="dot"></span>Suspect</button>
+        <button class="fbtn f-attack on" data-f="under_attack"><span class="dot"></span>Attaque</button>
+        <button class="fbtn f-off on" data-f="offline"><span class="dot"></span>Hors ligne</button>
+      </div>
+      <div class="searchwrap">
+        <input class="search" id="search" placeholder="Rechercher un site…" />
+        <button class="locbtn" id="locbtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+          Ma position
+        </button>
+      </div>
+      <div class="legend">
+        <div class="li"><span class="dot" style="background:var(--cyan)"></span>Sécurisé</div>
+        <div class="li"><span class="dot" style="background:var(--amber)"></span>Suspect</div>
+        <div class="li"><span class="dot" style="background:var(--red)"></span>Attaque</div>
+        <div class="li"><span class="dot" style="background:var(--gray)"></span>Hors ligne</div>
+      </div>
+      <div class="toastwrap" id="toastwrap"></div>
+    </div>
+
+    <div class="sidebar" id="sidebar">
+      <div class="sb-empty">
+        <b>Aucun site sélectionné</b>
+        Cliquez sur un point de la carte pour afficher ses KPI, son trafic, ses utilisateurs, ses vulnérabilités, son historique d'attaques, la prédiction IA et son score de risque.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+const STATUS = {
+  secure:{label:'Sécurisé', color:'#33d9d0'},
+  suspicious:{label:'Suspect', color:'#f5b93f'},
+  under_attack:{label:"Sous attaque", color:'#ff5468'},
+  offline:{label:'Hors ligne', color:'#5a6a8a'}
+};
+
+let API_BASE = localStorage.getItem('cybergis_api') ||
+  (location.protocol.startsWith('http') ? location.origin : 'http://localhost:8000');
+let TOKEN = localStorage.getItem('cybergis_token') || null;
+let activeFilters = new Set(['secure','suspicious','under_attack','offline']);
+let markers = {};
+let sitesById = {};
+let userMarker = null;
+let ws = null;
+let map = null;
+let statsTimer = null;
+
+// Les noms viennent aussi du SIEM: toujours echapper avant innerHTML
+function esc(v){
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.getElementById('apiBaseInput').value = API_BASE;
+document.getElementById('apiBaseLabel').textContent = API_BASE;
+
+async function api(path, opts = {}) {
+  const res = await fetch(API_BASE + path, {
+    ...opts,
+    headers: {
+      ...(opts.headers || {}),
+      ...(TOKEN ? {Authorization: 'Bearer ' + TOKEN} : {})
+    }
+  });
+  if (res.status === 401) { logout(); throw new Error('Session expirée'); }
+  if (!res.ok) throw new Error('Erreur API ' + res.status);
+  return res.json();
+}
+
+async function downloadReport(siteId, code){
+  try {
+    const res = await fetch(`${API_BASE}/api/sites/${siteId}/report.pdf`, {headers:{Authorization:'Bearer '+TOKEN}});
+    if (!res.ok) throw new Error(res.status);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = `rapport-${code}.pdf`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) { showToast('Rapport PDF', 'Échec du téléchargement'); }
+}
+
+function logout(){
+  TOKEN = null;
+  localStorage.removeItem('cybergis_token');
+  document.getElementById('loginOverlay').style.display = 'flex';
+  closeWs();
+  clearInterval(statsTimer);
+}
+
+document.getElementById('userChip').addEventListener('click', logout);
+
+document.getElementById('loginBtn').addEventListener('click', async () => {
+  const errEl = document.getElementById('loginErr');
+  errEl.textContent = '';
+  API_BASE = document.getElementById('apiBaseInput').value.trim().replace(/\/$/, '');
+  localStorage.setItem('cybergis_api', API_BASE);
+  document.getElementById('apiBaseLabel').textContent = API_BASE;
+  const user = document.getElementById('loginUser').value.trim();
+  const pass = document.getElementById('loginPass').value;
+  try {
+    const body = new URLSearchParams({username: user, password: pass});
+    const res = await fetch(API_BASE + '/api/auth/login', {method:'POST', body});
+    if (!res.ok) throw new Error('Identifiants invalides');
+    const data = await res.json();
+    TOKEN = data.access_token;
+    localStorage.setItem('cybergis_token', TOKEN);
+    document.getElementById('loginOverlay').style.display = 'none';
+    boot();
+  } catch (e) {
+    errEl.textContent = "Connexion impossible: verifiez l'URL du serveur et vos identifiants.";
+  }
+});
+
+function initMap(){
+  if (map) return;
+  map = L.map('map', {zoomControl:false, maxZoom:19}).setView([36.4, 10.2], 8);
+  const sentinel = L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg', {
+    maxZoom:19, maxNativeZoom:14,
+    attribution:'<a href="https://s2maps.eu">Sentinel-2 cloudless - https://s2maps.eu</a> by <a href="https://eox.at">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2024)'
+  });
+  const hd = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom:19, attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'
+  });
+  const dark = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom:19, maxNativeZoom:16, attribution:'Tiles &copy; Esri'
+  });
+  const labels = L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/overlay_bright_3857/default/g/{z}/{y}/{x}.png', {
+    maxZoom:19, maxNativeZoom:18, attribution:'Data &copy; OpenStreetMap contributors, rendering &copy; EOX'
+  });
+  sentinel.addTo(map);
+  // Si Sentinel ne repond pas, basculer sur l'imagerie Esri
+  let tuilesOk = 0, tuilesKo = 0;
+  sentinel.on('tileload', () => tuilesOk++);
+  sentinel.on('tileerror', () => {
+    if (++tuilesKo === 4 && !tuilesOk && map.hasLayer(sentinel)){
+      map.removeLayer(sentinel); hd.addTo(map);
+    }
+  });
+  labels.addTo(map);
+  L.control.zoom({position:'bottomright'}).addTo(map);
+  L.control.layers(
+    {'Satellite Sentinel-2': sentinel, 'Satellite HD (Esri)': hd, 'Carte sombre': dark},
+    {'Noms et frontières': labels},
+    {position:'bottomright', collapsed:true}
+  ).addTo(map);
+}
+
+function siteIcon(status){
+  const size = status === 'under_attack' ? 16 : 13;
+  return L.divIcon({
+    className:'',
+    html:`<div class="site-marker m-${status}" style="width:${size}px;height:${size}px;"></div>`,
+    iconSize:[size,size], iconAnchor:[size/2,size/2]
+  });
+}
+
+function renderStrip(stats){
+  document.getElementById('strip').innerHTML = `
+    <div class="stat c-secure"><b>${stats.secure}</b><span>Sites sécurisés</span></div>
+    <div class="stat c-susp"><b>${stats.suspicious}</b><span>Sites suspects</span></div>
+    <div class="stat c-attack"><b>${stats.under_attack}</b><span>Sous attaque</span></div>
+    <div class="stat c-off"><b>${stats.offline}</b><span>Hors ligne</span></div>
+    <div class="stat"><b>${stats.total}</b><span>Total sites</span></div>
+    <div class="stat"><b>${stats.total_users.toLocaleString('fr-FR')}</b><span>Utilisateurs connectés</span></div>
+    <div class="stat"><b>${stats.avg_risk}</b><span>Risque moyen</span></div>
+  `;
+}
+
+function riskColor(score){
+  if (score >= 70) return STATUS.under_attack.color;
+  if (score >= 40) return STATUS.suspicious.color;
+  return STATUS.secure.color;
+}
+function sevLabel(s){ return s === 'high' ? 'Élevée' : s === 'medium' ? 'Moyenne' : 'Faible'; }
+
+async function openSite(siteId){
+  const site = await api(`/api/sites/${siteId}`);
+  sitesById[siteId] = site;
+  renderSidebar(site);
+}
+
+function renderSidebar(site){
+  const cfg = STATUS[site.status];
+  const rc = riskColor(site.risk_score);
+  const vulnsHtml = site.vulnerabilities.length ? site.vulnerabilities.map(v=>`
+    <div class="vuln-item">
+      <div class="row-top"><b>${esc(v.name)}</b><span class="sev sev-${v.severity}">${sevLabel(v.severity)}</span></div>
+      <div class="row-sub">${esc(v.detail || 'Détectée le ' + new Date(v.detected_at).toLocaleString('fr-FR'))}</div>
+    </div>`).join('') : `<div class="row-sub">Aucune vulnérabilité ouverte.</div>`;
+
+  const atkHtml = site.attacks.length ? site.attacks.slice(0,8).map(a=>`
+    <div class="atk-item">
+      <div class="row-top"><b>${esc(a.name)}</b><span class="sev sev-${a.severity}">${sevLabel(a.severity)}</span></div>
+      <div class="row-sub">${new Date(a.occurred_at).toLocaleString('fr-FR')}</div>
+    </div>`).join('') : `<div class="row-sub">Aucun incident enregistré récemment.</div>`;
+
+  document.getElementById('sidebar').innerHTML = `
+    <div class="sb-head">
+      <div class="sb-name-row">
+        <span class="sb-dot" style="background:${cfg.color};box-shadow:0 0 6px ${cfg.color}"></span>
+        <span class="sb-name">${esc(site.name)}</span>
+      </div>
+      <div class="sb-sub">${esc(site.code)} · ${site.lat.toFixed(4)}, ${site.lng.toFixed(4)}</div>
+      <span class="sb-badge badge-${site.status}">${cfg.label}</span>
+    </div>
+    <div class="sb-section">
+      <p class="sb-title">KPI</p>
+      <div class="kpi-grid">
+        <div class="kpi"><b>${site.uptime_pct}%</b><span>Disponibilité</span></div>
+        <div class="kpi"><b>${site.latency_ms} ms</b><span>Latence</span></div>
+        <div class="kpi"><b>${site.throughput_gbps} Gbps</b><span>Débit</span></div>
+        <div class="kpi"><b>${site.users_connected.toLocaleString('fr-FR')}</b><span>Utilisateurs</span></div>
+      </div>
+    </div>
+    <div class="sb-section">
+      <p class="sb-title">Trafic</p>
+      <div class="kpi-grid">
+        <div class="kpi"><b>${site.traffic_in_gbps} Gbps</b><span>Entrant</span></div>
+        <div class="kpi"><b>${site.traffic_out_gbps} Gbps</b><span>Sortant</span></div>
+      </div>
+    </div>
+    <div class="sb-section">
+      <p class="sb-title">Score de risque</p>
+      <div class="risk-row">
+        <div class="risk-num" style="color:${rc}">${Math.round(site.risk_score)}</div>
+        <div class="risk-bar-wrap">
+          <div class="risk-bar-track"><div class="risk-bar-fill" style="width:${site.risk_score}%;background:${rc}"></div></div>
+          <div class="risk-lbl">sur 100</div>
+        </div>
+      </div>
+    </div>
+    <div class="sb-section"><p class="sb-title">Vulnérabilités</p>${vulnsHtml}</div>
+    <div class="sb-section"><p class="sb-title">Historique d'attaques</p>${atkHtml}</div>
+    <div class="sb-section" style="border-bottom:none;">
+      <button class="locbtn" style="width:100%;justify-content:center;margin-bottom:14px" onclick="downloadReport('${site.id}', sitesById['${site.id}'].code)">Télécharger le rapport PDF</button>
+      <p class="sb-title">Prédiction IA</p>
+      <div class="ai-box">
+        <div class="ai-head"><i></i>Analyse par modèle de risque</div>
+        <p>${esc(site.ai_prediction)}</p>
+        <div class="conf">Confiance du modèle: ${site.risk_confidence}%</div>
+      </div>
+    </div>
+  `;
+}
+
+async function loadSites(){
+  const sites = await api('/api/sites');
+  Object.values(markers).forEach(m => map.removeLayer(m));
+  markers = {};
+  sites.forEach(site => {
+    const marker = L.marker([site.lat, site.lng], {icon: siteIcon(site.status)}).addTo(map);
+    marker.on('click', () => openSite(site.id));
+    markers[site.id] = marker;
+    marker._status = site.status;
+    marker._name = site.name.toLowerCase();
+    marker._code = site.code.toLowerCase();
+  });
+  applyFilters();
+}
+
+async function loadStats(){
+  const stats = await api('/api/stats');
+  renderStrip(stats);
+}
+
+function applyFilters(){
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  Object.values(markers).forEach(marker => {
+    const passFilter = activeFilters.has(marker._status);
+    const passSearch = !q || marker._name.includes(q) || marker._code.includes(q);
+    const el = marker.getElement();
+    if (el) el.style.display = (passFilter && passSearch) ? '' : 'none';
+  });
+}
+
+document.getElementById('filterbar').addEventListener('click', e => {
+  const btn = e.target.closest('.fbtn');
+  if (!btn) return;
+  const f = btn.dataset.f;
+  if (activeFilters.has(f)) { activeFilters.delete(f); btn.classList.remove('on'); }
+  else { activeFilters.add(f); btn.classList.add('on'); }
+  applyFilters();
+});
+document.getElementById('search').addEventListener('input', applyFilters);
+
+document.getElementById('locbtn').addEventListener('click', () => {
+  const btn = document.getElementById('locbtn');
+  const original = btn.innerHTML;
+  btn.textContent = 'Localisation…';
+  if (!navigator.geolocation) {
+    btn.textContent = 'Géolocalisation indisponible';
+    setTimeout(() => btn.innerHTML = original, 2200);
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(pos => {
+    const {latitude, longitude} = pos.coords;
+    if (userMarker) map.removeLayer(userMarker);
+    userMarker = L.marker([latitude, longitude], {
+      icon: L.divIcon({className:'', html:'<div class="user-marker" style="width:14px;height:14px;"></div>', iconSize:[14,14], iconAnchor:[7,7]})
+    }).addTo(map);
+    map.setView([latitude, longitude], 11);
+    btn.innerHTML = original;
+  }, () => {
+    btn.textContent = 'Position refusée';
+    setTimeout(() => btn.innerHTML = original, 2200);
+  });
+});
+
+function showToast(title, sub){
+  const wrap = document.getElementById('toastwrap');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<b>${esc(title)}</b><span>${esc(sub)}</span>`;
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+function closeWs(){
+  if (!ws) return;
+  ws.onclose = null;
+  ws.close();
+  ws = null;
+  document.getElementById('livePill').classList.remove('live');
+  document.getElementById('liveLabel').textContent = 'Déconnecté';
+}
+
+function connectWs(){
+  closeWs();
+  if (!TOKEN) return;
+  const wsBase = API_BASE.replace(/^http/, 'ws');
+  ws = new WebSocket(`${wsBase}/ws/live?token=${TOKEN}`);
+  const pill = document.getElementById('livePill');
+  const label = document.getElementById('liveLabel');
+  ws.onopen = () => { pill.classList.add('live'); label.textContent = 'Flux en direct'; };
+  ws.onclose = (e) => {
+    pill.classList.remove('live'); label.textContent = 'Déconnecté';
+    if (e.code === 1008) { logout(); return; }  // token refuse
+    setTimeout(connectWs, 4000);
+  };
+  ws.onerror = () => ws.close();
+  ws.onmessage = (evt) => {
+    const msg = JSON.parse(evt.data);
+    if (msg.type === 'new_attack') {
+      showToast('Nouvelle alerte: ' + msg.site_name, msg.attack + ' — sévérité ' + sevLabel(msg.severity));
+    }
+    loadSites();
+    loadStats();
+    if (sitesById[msg.site_id]) openSite(msg.site_id);
+  };
+}
+
+function tickClock(){
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('fr-FR', {hour12:false});
+}
+
+async function boot(){
+  initMap();
+  await loadSites();
+  await loadStats();
+  connectWs();
+  clearInterval(statsTimer);
+  statsTimer = setInterval(() => loadStats().catch(() => {}), 20000);
+}
+
+setInterval(tickClock, 1000);
+tickClock();
+
+if (TOKEN) {
+  document.getElementById('loginOverlay').style.display = 'none';
+  boot().catch(() => { logout(); });
+} 
+</script>
+</body>
+</html>

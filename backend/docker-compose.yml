@@ -1,0 +1,70 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: cybergis-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cybergis
+      POSTGRES_PASSWORD: changeme
+      POSTGRES_DB: cybergis
+    ports:
+      - "5432:5432"
+    volumes:
+      - cybergis_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cybergis"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: cybergis-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://cybergis:changeme@db:5432/cybergis
+      SECRET_KEY: change-this-to-a-long-random-string
+      SEED_ADMIN_USERNAME: admin
+      SEED_ADMIN_PASSWORD: admin123
+      CORS_ORIGINS: "*"
+      # Passer a "false" des qu'un vrai connecteur pousse vers /api/ingest/*
+      SIMULATE_LIVE_FEED: "true"
+      RISK_MODEL_PATH: /srv/models/risk_model.joblib
+    volumes:
+      - cybergis_models:/srv/models
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: cybergis-nginx
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ../nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../nginx/certs:/etc/nginx/certs:ro
+      - ../frontend:/usr/share/nginx/html:ro
+
+  adminer:
+    image: adminer
+    container_name: cybergis-adminer
+    restart: unless-stopped
+    depends_on:
+      - db
+    ports:
+      - "8080:8080"
+
+volumes:
+  cybergis_pgdata:
+  cybergis_models:

@@ -1,0 +1,5 @@
+nginx/certs/*.pem
+backend/*.db
+backend/app/risk_model.joblib
+__pycache__/
+.env

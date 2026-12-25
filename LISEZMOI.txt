@@ -1,0 +1,4 @@
+1) Extraire TOUT le ZIP (clic droit > Extraire tout).
+2) Double-clic sur CyberGIS-Telecom.exe
+3) Login: admin / admin123
+Journal des erreurs: %APPDATA%\CyberGIS-Telecom\cybergis.log
